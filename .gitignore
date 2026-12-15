@@ -12,6 +12,7 @@
 
 # Package Files #
 /target
+/start.local.cmd
 *.jar
 *.war
 *.nar

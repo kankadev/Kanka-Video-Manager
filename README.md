@@ -72,6 +72,11 @@ git clone https://github.com/kankadev/Kanka-Video-Manager.git
 
 2. Install VLC Media Player (required for VLCJ)
 
+On Windows, double-click **Kanka Video Manager.cmd** to build and launch the app.
+Set `JAVA_HOME` to a JDK (17 or newer) and add Maven's `bin` directory to
+`PATH`. You can also set both variables in a local, Git-ignored
+`start.local.cmd` next to the launcher. Build output goes to `target\start.log`.
+
 3. Import the project into your IDE (IntelliJ IDEA, Eclipse, etc.)
 
 4. Run the application:

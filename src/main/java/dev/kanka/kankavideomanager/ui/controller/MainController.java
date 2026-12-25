@@ -69,6 +69,23 @@ public class MainController extends FxController {
     private MediaPlayerFactory mediaPlayerFactory;
     private EmbeddedMediaPlayer embeddedMediaPlayer;
     private static KnkMedia currentPlayingMedia;
+    private volatile long playbackId;
+    private boolean statusEdited;
+
+    private enum EndAction {
+        SKIP("Skip"), DELETE("Mark for deletion"), MOVE("Mark for moving");
+
+        private final String label;
+
+        EndAction(String label) {
+            this.label = label;
+        }
+
+        @Override
+        public String toString() {
+            return label;
+        }
+    }
     /**
      * Index of the currently playing media in the playlist.
      * Used to determine if the current media is the first or last in the list
@@ -102,6 +119,12 @@ public class MainController extends FxController {
 
     @FXML
     Button playPauseBtn, stopBtn, previousBtn, nextBtn, skipBackwardBtn, skipForwardBtn, deleteBtn, moveBtn;
+
+    @FXML
+    CheckBox autoAdvance;
+
+    @FXML
+    ComboBox<EndAction> endAction;
 
     @FXML
     TableView<KnkMedia> playList;
@@ -144,6 +167,9 @@ public class MainController extends FxController {
                 deleteBtn, moveBtn);
         playListButtons = FXCollections.observableArrayList(emptyPlaylistBtn, processAllFilesBtn);
 
+        endAction.getItems().setAll(EndAction.values());
+        endAction.setValue(EndAction.SKIP);
+        endAction.disableProperty().bind(autoAdvance.selectedProperty().not());
         initPlayer();
         initSpeedSlider();
         initControlButtons();
@@ -247,15 +273,22 @@ public class MainController extends FxController {
 
             @Override
             public void finished(MediaPlayer mediaPlayer) {
+                long finishedId = playbackId;
                 LOGGER.debug("finished");
 
                 Platform.runLater(() -> {
+                    // A manual stop or track change can precede this queued VLC event.
+                    if (finishedId != playbackId || mediaPlayer.status().state() != State.ENDED) {
+                        return;
+                    }
+                    playbackId++;
                     playPauseBtn.setText("Play");
                     playPauseBtn.setGraphic(playIcon);
-                    if (mediaPlayer.status().state() == State.ENDED) {
-                        timeSlider.setValue(timeSlider.getMax());
-                        borderPane.getCenter().getStyleClass().removeAll("videoFrame-playing", "videoFrame-paused");
-                        borderPane.getCenter().getStyleClass().add("videoFrame-stopped");
+                    timeSlider.setValue(timeSlider.getMax());
+                    borderPane.getCenter().getStyleClass().removeAll("videoFrame-playing", "videoFrame-paused");
+                    borderPane.getCenter().getStyleClass().add("videoFrame-stopped");
+                    if (autoAdvance.isSelected()) {
+                        advanceAtVideoEnd();
                     }
                 });
             }
@@ -444,7 +477,11 @@ public class MainController extends FxController {
                     comboBox.getSelectionModel().select(MEDIA_STATUS.valueOf(status));
                     comboBox.getSelectionModel().selectedItemProperty().addListener((observable, oldValue, newValue) -> {
                         LOGGER.debug("comboBox selection changed from {} to {}", oldValue, newValue);
-                        getTableRow().getItem().setStatus(newValue);
+                        KnkMedia media = getTableRow().getItem();
+                        if (media == currentPlayingMedia) {
+                            statusEdited = true;
+                        }
+                        media.setStatus(newValue);
                     });
 
                     setGraphic(comboBox);
@@ -912,6 +949,8 @@ public class MainController extends FxController {
 
                     if (currentPlayingMedia.exists()) {
                         currentPlayingIndex.set(playList.getItems().indexOf(currentPlayingMedia));
+                        statusEdited = false;
+                        playbackId++;
                         embeddedMediaPlayer.media().play(currentPlayingMedia.getAbsolutePath());
                         playList.getSelectionModel().select(currentPlayingMedia);
                         playList.scrollTo(currentPlayingIndex.get());
@@ -942,27 +981,40 @@ public class MainController extends FxController {
         }
     }
 
-    /**
-     * Skips to the next media file and plays it.
-     */
-    private void next() {
-        ObservableList<KnkMedia> medias = playList.getItems();
-        if (currentPlayingMedia != null && medias != null && !medias.isEmpty()) {
-            int index = medias.indexOf(currentPlayingMedia);
-
-            try {
-                KnkMedia nextMedia = medias.get(index + 1);
-                if (nextMedia != null && medias.size() >= index + 1) {
-                    embeddedMediaPlayer.controls().stop();
-                    play(nextMedia);
-                }
-            } catch (IndexOutOfBoundsException ex) {
-                processAllFiles("You have reached the end of the playlist. You can now process all files marked for deletion and moving. ");
+    private void advanceAtVideoEnd() {
+        if (currentPlayingMedia == null || !playList.getItems().contains(currentPlayingMedia)) {
+            return;
+        }
+        if (!statusEdited && MEDIA_STATUS.UNPROCESSED.getStatus().equals(currentPlayingMedia.getStatus())) {
+            switch (endAction.getValue()) {
+                case DELETE -> markMediaForDeletion(currentPlayingMedia, false);
+                case MOVE -> markMediaForMoving(currentPlayingMedia, false);
+                case SKIP -> { }
             }
+        }
+        next(false);
+    }
+
+    private void next() {
+        next(true);
+    }
+
+    private void next(boolean promptAtEnd) {
+        ObservableList<KnkMedia> medias = playList.getItems();
+        int index = medias.indexOf(currentPlayingMedia);
+        if (index < 0) {
+            return;
+        }
+        if (index + 1 < medias.size()) {
+            embeddedMediaPlayer.controls().stop();
+            play(medias.get(index + 1));
+        } else if (promptAtEnd) {
+            processAllFiles("You have reached the end of the playlist. You can now process all files marked for deletion and moving. ");
         }
     }
 
     public void stop() {
+        playbackId++;
         LOGGER.debug("stop");
 
         if (embeddedMediaPlayer != null) {

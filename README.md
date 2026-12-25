@@ -29,6 +29,7 @@ As a base Kanka Video Manager uses vlc / [vlcj](https://github.com/caprica/vlcj)
 ## Features
 
 - **Video Playback**: Play media files with VLCJ
+- **Auto-advance at video end** (off by default): Choose Skip, Mark for deletion, or Mark for moving. Existing marks and manual status edits take priority. Playback stops after the last item. File operations still require confirmation.
 - **Playlist Management**: Drag and drop files to create playlists
 - **Video Metadata**: Display duration and file size for all videos
 - **File Operations**: Move or delete videos directly from the playlist
